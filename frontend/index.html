@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VidsSave - تنزيل الفيديوهات</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          bg: '#0F0F0F',
+          primary: '#FF0000',
+          card: '#1A1A1A',
+          txt: '#FFFFFF',
+          txt2: '#AAAAAA'
+        },
+        fontFamily: { tajawal: ['Tajawal', 'sans-serif'] }
+      }
+    }
+  }
+</script>
+<style>
+  body { font-family: 'Tajawal', sans-serif; background:#0F0F0F; color:#fff; }
+  .quality-card { transition: transform .2s ease, box-shadow .2s ease; }
+  .quality-card:hover { transform: translateY(-4px); box-shadow: 0 8px 24px rgba(255,0,0,.15); }
+  .url-input:focus { box-shadow: 0 0 0 3px rgba(255,0,0,.35); }
+  .url-input.valid { box-shadow: 0 0 0 3px rgba(34,197,94,.45); }
+  .pulse-btn { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(255,0,0,.5)} 70%{box-shadow:0 0 0 12px rgba(255,0,0,0)} 100%{box-shadow:0 0 0 0 rgba(255,0,0,0)} }
+  .skeleton { background: linear-gradient(90deg,#1A1A1A 25%,#2a2a2a 50%,#1A1A1A 75%); background-size:200% 100%; animation: shimmer 1.4s infinite; }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+  .drawer { transition: transform .35s ease; }
+  * { scroll-behavior: smooth; }
+  .toast-enter { animation: slideIn .3s ease forwards; }
+  @keyframes slideIn { from{transform:translateY(20px);opacity:0} to{transform:translateY(0);opacity:1} }
+  .accordion-body { max-height:0; overflow:hidden; transition: max-height .3s ease; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<!-- ============ NAVBAR ============ -->
+<nav class="sticky top-0 z-40 bg-bg/90 backdrop-blur border-b border-white/10">
+  <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-2 font-extrabold text-xl">
+      <span class="text-primary">▶</span> Vids<span class="text-primary">Save</span>
+    </div>
+    <div class="flex items-center gap-3">
+      <button id="langBtn" onclick="toggleLang()" class="px-3 py-1.5 rounded-lg bg-card hover:bg-white/10 transition text-sm font-bold">AR / EN</button>
+      <button onclick="openHistory()" class="relative p-2 rounded-lg bg-card hover:bg-white/10 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span id="historyBadge" class="absolute -top-1 -left-1 bg-primary text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold hidden">0</span>
+      </button>
+    </div>
+  </div>
+</nav>
+
+<!-- ============ HERO ============ -->
+<header class="max-w-3xl mx-auto px-4 pt-16 pb-10 text-center">
+  <h1 class="text-4xl md:text-5xl font-extrabold mb-4" data-i18n="hero_title"></h1>
+  <p class="text-txt2 mb-8 text-lg" data-i18n="hero_desc"></p>
+
+  <div class="relative">
+    <div id="platformBadge" class="hidden absolute top-1/2 -translate-y-1/2 right-3 px-2 py-1 rounded-md text-xs font-bold z-10"></div>
+    <input id="urlInput" type="text" oninput="onUrlInput()" onkeydown="if(event.key==='Enter')startFetch()"
+      class="url-input w-full bg-card border border-white/10 rounded-xl py-4 pr-28 pl-10 text-txt outline-none transition"
+      data-i18n-ph="input_ph" />
+    <button id="clearBtn" onclick="clearInput()" class="hidden absolute top-1/2 -translate-y-1/2 left-3 text-txt2 hover:text-white">✕</button>
+  </div>
+  <p id="urlError" class="text-primary text-sm mt-2 h-5"></p>
+
+  <button onclick="startFetch()" class="pulse-btn mt-2 w-full md:w-auto px-10 py-4 bg-primary hover:bg-red-600 rounded-xl font-bold text-lg transition" data-i18n="download_btn"></button>
+
+  <div class="flex items-center justify-center gap-5 mt-8 text-txt2 text-sm flex-wrap">
+    <span>YouTube</span><span>TikTok</span><span>Instagram</span><span>Facebook</span><span>Twitter/X</span>
+  </div>
+</header>
+
+<!-- ============ STATE: LOADING (skeleton) ============ -->
+<section id="loadingState" class="hidden max-w-4xl mx-auto px-4 my-8">
+  <div class="bg-card rounded-2xl p-5 grid md:grid-cols-2 gap-5">
+    <div class="skeleton h-56 rounded-xl"></div>
+    <div class="space-y-3">
+      <div class="skeleton h-6 w-3/4 rounded"></div>
+      <div class="skeleton h-4 w-1/2 rounded"></div>
+      <div class="skeleton h-4 w-1/3 rounded"></div>
+      <div class="grid grid-cols-2 gap-3 mt-6">
+        <div class="skeleton h-16 rounded-xl"></div><div class="skeleton h-16 rounded-xl"></div>
+        <div class="skeleton h-16 rounded-xl"></div><div class="skeleton h-16 rounded-xl"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STATE: RESULT ============ -->
+<section id="resultState" class="hidden max-w-4xl mx-auto px-4 my-8">
+  <div class="bg-card rounded-2xl p-5 grid md:grid-cols-2 gap-5">
+    <img id="resThumb" class="w-full h-56 object-cover rounded-xl" />
+    <div>
+      <h3 id="resTitle" class="text-xl font-bold mb-2"></h3>
+      <p class="text-txt2 text-sm mb-1"><span data-i18n="lbl_channel"></span>: <span id="resChannel"></span></p>
+      <p class="text-txt2 text-sm mb-1"><span data-i18n="lbl_duration"></span>: <span id="resDuration"></span></p>
+      <p class="text-txt2 text-sm mb-4"><span data-i18n="lbl_views"></span>: <span id="resViews"></span></p>
+
+      <div class="flex gap-2 mb-4">
+        <button id="tabVideo" onclick="switchTab('video')" class="px-4 py-2 rounded-lg bg-primary font-bold text-sm" data-i18n="tab_video"></button>
+        <button id="tabAudio" onclick="switchTab('audio')" class="px-4 py-2 rounded-lg bg-white/10 font-bold text-sm" data-i18n="tab_audio"></button>
+      </div>
+
+      <div id="formatsGrid" class="grid grid-cols-2 gap-3"></div>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div id="progressBox" class="hidden bg-card rounded-2xl p-5 mt-5">
+    <div class="flex justify-between text-sm mb-2">
+      <span id="progressLabel" class="font-bold"></span>
+      <span id="progressPct">0%</span>
+    </div>
+    <div class="w-full bg-white/10 rounded-full h-3 overflow-hidden">
+      <div id="progressBar" class="bg-primary h-3 rounded-full transition-all" style="width:0%"></div>
+    </div>
+    <p id="progressFile" class="text-txt2 text-xs mt-2"></p>
+    <div id="progressActions" class="flex gap-2 mt-4"></div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section class="max-w-5xl mx-auto px-4 py-16">
+  <h2 class="text-2xl font-extrabold text-center mb-10" data-i18n="how_title"></h2>
+  <div class="grid md:grid-cols-3 gap-6">
+    <div class="bg-card rounded-2xl p-6 text-center">
+      <div class="w-12 h-12 mx-auto rounded-full bg-primary flex items-center justify-center font-extrabold mb-4">1</div>
+      <p class="font-bold" data-i18n="step1"></p>
+    </div>
+    <div class="bg-card rounded-2xl p-6 text-center">
+      <div class="w-12 h-12 mx-auto rounded-full bg-primary flex items-center justify-center font-extrabold mb-4">2</div>
+      <p class="font-bold" data-i18n="step2"></p>
+    </div>
+    <div class="bg-card rounded-2xl p-6 text-center">
+      <div class="w-12 h-12 mx-auto rounded-full bg-primary flex items-center justify-center font-extrabold mb-4">3</div>
+      <p class="font-bold" data-i18n="step3"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SUPPORTED PLATFORMS ============ -->
+<section class="max-w-5xl mx-auto px-4 py-10">
+  <h2 class="text-2xl font-extrabold text-center mb-10" data-i18n="platforms_title"></h2>
+  <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">YouTube</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">TikTok</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">Instagram</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">Facebook</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">Twitter/X</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">Vimeo</div>
+    <div class="quality-card bg-card rounded-xl p-5 text-center font-bold">Dailymotion</div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="max-w-3xl mx-auto px-4 py-16">
+  <h2 class="text-2xl font-extrabold text-center mb-10" data-i18n="faq_title"></h2>
+  <div id="faqList" class="space-y-3"></div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="border-t border-white/10 py-10">
+  <div class="max-w-5xl mx-auto px-4 text-center">
+    <div class="font-extrabold text-xl mb-3">Vids<span class="text-primary">Save</span></div>
+    <p class="text-txt2 text-sm mb-4" data-i18n="footer_desc"></p>
+    <div class="flex justify-center gap-5 text-txt2 text-sm mb-4">
+      <a href="#" class="hover:text-white" data-i18n="footer_about"></a>
+      <a href="#" class="hover:text-white" data-i18n="footer_privacy"></a>
+      <a href="#" class="hover:text-white" data-i18n="footer_contact"></a>
+    </div>
+    <p class="text-txt2 text-xs">© 2026 VidsSave. <span data-i18n="footer_rights"></span></p>
+  </div>
+</footer>
+
+<!-- ============ HISTORY DRAWER ============ -->
+<div id="historyOverlay" onclick="closeHistory()" class="hidden fixed inset-0 bg-black/60 z-40"></div>
+<aside id="historyDrawer" class="drawer fixed top-0 right-0 h-full w-80 max-w-[85vw] bg-card z-50 translate-x-full p-5 overflow-y-auto">
+  <div class="flex justify-between items-center mb-5">
+    <h3 class="font-extrabold text-lg" data-i18n="history_title"></h3>
+    <button onclick="closeHistory()" class="text-txt2 hover:text-white">✕</button>
+  </div>
+  <button onclick="clearHistory()" class="w-full mb-4 py-2 rounded-lg bg-white/10 hover:bg-primary transition text-sm font-bold" data-i18n="history_clear"></button>
+  <div id="historyList" class="space-y-3"></div>
+</aside>
+
+<!-- ============ TOASTS ============ -->
+<div id="toastWrap" class="fixed bottom-5 right-5 z-[60] space-y-2"></div>
+
+<script>
+/* ====================== CONFIG ====================== */
+// ⬇️ غيّر هذا إلى IP أو دومين سيرفرك
+const BACKEND_URL = 'http://YOUR_VPS_IP:3001';
+
+/* ====================== I18N ====================== */
+const i18n = {
+  ar: {
+    hero_title: "نزّل فيديوهاتك المفضلة بسهولة",
+    hero_desc: "الصق الرابط من أي منصة وحمّل الفيديو بأعلى جودة مجاناً.",
+    input_ph: "الصق رابط الفيديو هنا...",
+    download_btn: "تحميل",
+    lbl_channel: "القناة", lbl_duration: "المدة", lbl_views: "المشاهدات",
+    tab_video: "فيديو", tab_audio: "صوت",
+    how_title: "كيف يعمل؟",
+    step1: "الصق الرابط", step2: "اختر الجودة", step3: "حمّل الملف",
+    platforms_title: "المنصات المدعومة",
+    faq_title: "الأسئلة الشائعة",
+    footer_desc: "أداة مجانية لتنزيل الفيديوهات من جميع المنصات.",
+    footer_about: "من نحن", footer_privacy: "الخصوصية", footer_contact: "تواصل معنا",
+    footer_rights: "جميع الحقوق محفوظة.",
+    history_title: "سجل التنزيل", history_clear: "مسح الكل",
+    history_empty: "لا يوجد سجل بعد",
+    err_empty: "الرجاء إدخال رابط",
+    err_unsupported: "هذه المنصة غير مدعومة حالياً",
+    views_suffix: "مشاهدة",
+    redownload: "تنزيل مرة أخرى", share: "مشاركة", retry: "إعادة المحاولة", cancel: "إلغاء",
+    prep: "جارٍ التحضير", downloading: "جارٍ التنزيل", done: "اكتمل ✓",
+    confirm_clear: "هل تريد مسح كل السجل؟",
+    faq: [
+      ["هل الخدمة مجانية؟","نعم، VidsSave مجاني بالكامل بدون أي رسوم."],
+      ["ما المنصات المدعومة؟","يوتيوب، تيك توك، انستغرام، فيسبوك، تويتر، فيميو، وديلي موشن."],
+      ["هل أحتاج تثبيت برنامج؟","لا، كل شيء يتم من المتصفح مباشرة."],
+      ["ما أعلى جودة متاحة؟","حتى دقة 4K حسب توفرها في الفيديو الأصلي."],
+      ["هل تُحفظ بياناتي؟","سجل التنزيل يُحفظ محلياً على جهازك فقط."]
+    ]
+  },
+  en: {
+    hero_title: "Download Your Favorite Videos Easily",
+    hero_desc: "Paste a link from any platform and download in top quality, free.",
+    input_ph: "Paste the video link here...",
+    download_btn: "Download",
+    lbl_channel: "Channel", lbl_duration: "Duration", lbl_views: "Views",
+    tab_video: "Video", tab_audio: "Audio",
+    how_title: "How It Works",
+    step1: "Paste the link", step2: "Choose quality", step3: "Download the file",
+    platforms_title: "Supported Platforms",
+    faq_title: "FAQ",
+    footer_desc: "A free tool to download videos from all platforms.",
+    footer_about: "About", footer_privacy: "Privacy", footer_contact: "Contact",
+    footer_rights: "All rights reserved.",
+    history_title: "Download History", history_clear: "Clear All",
+    history_empty: "No history yet",
+    err_empty: "Please enter a link",
+    err_unsupported: "This platform is not supported yet",
+    views_suffix: "views",
+    redownload: "Download Again", share: "Share", retry: "Retry", cancel: "Cancel",
+    prep: "Preparing", downloading: "Downloading", done: "Done ✓",
+    confirm_clear: "Clear the entire history?",
+    faq: [
+      ["Is it free?","Yes, VidsSave is completely free with no fees."],
+      ["Which platforms are supported?","YouTube, TikTok, Instagram, Facebook, Twitter, Vimeo and Dailymotion."],
+      ["Do I need to install software?","No, everything runs in your browser."],
+      ["What's the max quality?","Up to 4K depending on the original video."],
+      ["Is my data stored?","Download history is saved locally on your device only."]
+    ]
+  }
+};
+
+let currentLang = localStorage.getItem('lang') || 'ar';
+let currentTab = 'video';
+let currentVideo = null;
+let currentController = null;
+
+/* ====================== TRANSLATIONS ====================== */
+function applyTranslations(lang) {
+  const t = i18n[lang];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (t[key] !== undefined) el.textContent = t[key];
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    const key = el.getAttribute('data-i18n-ph');
+    if (t[key] !== undefined) el.setAttribute('placeholder', t[key]);
+  });
+  renderFAQ();
+}
+
+function setLanguage(lang) {
+  currentLang = lang;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  localStorage.setItem('lang', lang);
+  const btn = document.getElementById('langBtn');
+  btn.classList.add('scale-110');
+  setTimeout(() => btn.classList.remove('scale-110'), 200);
+  applyTranslations(lang);
+}
+function toggleLang() { setLanguage(currentLang === 'ar' ? 'en' : 'ar'); }
+
+/* ====================== PLATFORM DETECTION ====================== */
+function detectPlatform(url) {
+  if (!url) return null;
+  const u = url.toLowerCase();
+  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+  if (u.includes('tiktok.com')) return 'tiktok';
+  if (u.includes('instagram.com')) return 'instagram';
+  if (u.includes('facebook.com') || u.includes('fb.watch')) return 'facebook';
+  if (u.includes('twitter.com') || u.includes('x.com')) return 'twitter';
+  if (u.includes('vimeo.com')) return 'vimeo';
+  if (u.includes('dailymotion.com')) return 'dailymotion';
+  return null;
+}
+
+const platformStyle = {
+  youtube:    { label:'YouTube',     bg:'#FF0000' },
+  tiktok:     { label:'TikTok',      bg:'#000000' },
+  instagram:  { label:'Instagram',   bg:'#E1306C' },
+  facebook:   { label:'Facebook',    bg:'#1877F2' },
+  twitter:    { label:'Twitter/X',   bg:'#1DA1F2' },
+  vimeo:      { label:'Vimeo',       bg:'#1AB7EA' },
+  dailymotion:{ label:'Dailymotion', bg:'#0066DC' }
+};
+
+/* ====================== ID EXTRACTION ====================== */
+function extractYouTubeId(url) {
+  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+function extractTikTokId(url) {
+  const m = url.match(/tiktok\.com\/.*\/video\/(\d+)/) || url.match(/\/(\d{15,})/);
+  return m ? m[1] : null;
+}
+function extractInstagramId(url) {
+  const m = url.match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);
+  return m ? m[1] : null;
+}
+function extractId(platform, url) {
+  if (platform === 'youtube') return extractYouTubeId(url);
+  if (platform === 'tiktok') return extractTikTokId(url);
+  if (platform === 'instagram') return extractInstagramId(url);
+  return url;
+}
+
+/* ====================== INPUT HANDLERS ====================== */
+function onUrlInput() {
+  const input = document.getElementById('urlInput');
+  const url = input.value.trim();
+  const badge = document.getElementById('platformBadge');
+  const clearBtn = document.getElementById('clearBtn');
+  const err = document.getElementById('urlError');
+
+  clearBtn.classList.toggle('hidden', url.length === 0);
+  err.textContent = '';
+  input.classList.remove('valid');
+
+  const platform = detectPlatform(url);
+  if (url && platform) {
+    const s = platformStyle[platform];
+    badge.textContent = s.label;
+    badge.style.background = s.bg;
+    badge.classList.remove('hidden');
+    input.classList.add('valid');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+function clearInput() {
+  const input = document.getElementById('urlInput');
+  input.value = '';
+  onUrlInput();
+  input.focus();
+}
+
+/* ====================== STATE MANAGEMENT ====================== */
+function setState(state) {
+  document.getElementById('loadingState').classList.toggle('hidden', state !== 'loading');
+  document.getElementById('resultState').classList.toggle('hidden', state !== 'result');
+}
+
+/* ====================== FETCH FLOW ====================== */
+async function startFetch() {
+  const input = document.getElementById('urlInput');
+  const url = input.value.trim();
+  const err = document.getElementById('urlError');
+  const t = i18n[currentLang];
+
+  if (!url) { err.textContent = t.err_empty; return; }
+  const platform = detectPlatform(url);
+  if (!platform) { err.textContent = t.err_unsupported; return; }
+
+  err.textContent = '';
+  setState('loading');
+  const videoId = extractId(platform, url);
+
+  try {
+    const data = await fetchVideoInfo(platform, videoId);
+    currentVideo = { ...data, sourceUrl: url, platform };
+    renderResult(data);
+    setState('result');
+    showToast('ℹ️ ' + (currentLang==='ar'?'تم جلب بيانات الفيديو':'Video info loaded'), 'info');
+  } catch (e) {
+    setState('idle');
+    showToast('❌ ' + e.message, 'error');
+  }
+}
+
+/* ====================== FETCH VIDEO INFO ====================== */
+async function fetchVideoInfo(platform, videoId) {
+  try {
+    const res = await fetch(`${BACKEND_URL}/info?url=${encodeURIComponent(document.getElementById('urlInput').value.trim())}`);
+    handleHttpError(res.status);
+    const json = await res.json();
+    if (json.error) throw mkErr(json.error);
+    return json;
+  } catch (e) {
+    if (e.handled) throw e;
+    throw mkErr(currentLang==='ar' ? 'تحقق من اتصالك بالإنترنت أو أن السيرفر يعمل' : 'Check your connection or that the server is running');
+  }
+}
+function mkErr(msg){ const e = new Error(msg); e.handled = true; return e; }
+function handleHttpError(status) {
+  const ar = currentLang === 'ar';
+  if (status === 403) throw mkErr(ar?'الفيديو خاص أو محمي':'Video is private or protected');
+  if (status === 404) throw mkErr(ar?'الفيديو غير موجود':'Video not found');
+  if (status === 429) throw mkErr(ar?'تجاوزت الحد، انتظر قليلاً':'Rate limit exceeded, please wait');
+  if (status >= 400) throw mkErr(ar?'حدث خطأ غير متوقع':'Unexpected error occurred');
+}
+
+/* ====================== FORMATTERS ====================== */
+function formatViews(n) {
+  const t = i18n[currentLang];
+  let str;
+  if (n >= 1e9) str = (n/1e9).toFixed(1)+'B';
+  else if (n >= 1e6) str = (n/1e6).toFixed(1)+'M';
+  else if (n >= 1e3) str = (n/1e3).toFixed(1)+'K';
+  else str = String(n);
+  return `${str} ${t.views_suffix}`;
+}
+
+/* ====================== RENDER RESULT ====================== */
+function renderResult(data) {
+  document.getElementById('resThumb').src = data.thumbnail;
+  document.getElementById('resTitle').textContent = data.title;
+  document.getElementById('resChannel').textContent = data.channel;
+  document.getElementById('resDuration').textContent = data.duration;
+  document.getElementById('resViews').textContent = formatViews(data.views);
+  document.getElementById('progressBox').classList.add('hidden');
+  switchTab('video');
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tabVideo').className = 'px-4 py-2 rounded-lg font-bold text-sm ' + (tab==='video'?'bg-primary':'bg-white/10');
+  document.getElementById('tabAudio').className = 'px-4 py-2 rounded-lg font-bold text-sm ' + (tab==='audio'?'bg-primary':'bg-white/10');
+  const grid = document.getElementById('formatsGrid');
+  grid.innerHTML = '';
+  currentVideo.formats.filter(f => f.type === tab).forEach(f => {
+    const card = document.createElement('button');
+    card.className = 'quality-card bg-white/5 hover:bg-white/10 rounded-xl p-3 text-center';
+    card.innerHTML = `<div class="font-extrabold text-lg">${f.quality}</div><div class="text-txt2 text-xs">${f.size}</div>`;
+    card.onclick = () => downloadVideo(
+      `${BACKEND_URL}/download?url=${encodeURIComponent(currentVideo.sourceUrl)}&format_id=${encodeURIComponent(f.format_id)}&ext=${f.ext}&title=${encodeURIComponent(currentVideo.title)}`,
+      f.quality,
+      f.ext || (f.type === 'audio' ? 'mp3' : 'mp4')
+    );
+    grid.appendChild(card);
+  });
+  if (!grid.children.length) {
+    grid.innerHTML = `<p class="text-txt2 text-sm col-span-2">${currentLang==='ar'?'لا توجد صيغ متاحة':'No formats available'}</p>`;
+  }
+}
+
+/* ====================== FILE NAMING ====================== */
+function generateFileName(title, quality, format) {
+  let clean = title.replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s+/g, '_');
+  if (clean.length > 50) clean = clean.slice(0, 50);
+  return `vidssave_${clean}_${quality}.${format}`;
+}
+
+/* ====================== DOWNLOAD ====================== */
+async function downloadVideo(downloadUrl, quality, format) {
+  const t = i18n[currentLang];
+  const box = document.getElementById('progressBox');
+  const bar = document.getElementById('progressBar');
+  const pct = document.getElementById('progressPct');
+  const label = document.getElementById('progressLabel');
+  const fileEl = document.getElementById('progressFile');
+  const actions = document.getElementById('progressActions');
+
+  box.classList.remove('hidden');
+  fileEl.textContent = currentVideo.title;
+  label.textContent = t.prep;
+  bar.style.width = '0%'; pct.textContent = '0%';
+  actions.innerHTML = '';
+
+  showToast('✅ ' + (currentLang==='ar'?`بدأ التنزيل بجودة ${quality}`:`Download started at ${quality}`), 'success');
+
+  // فتح رابط التنزيل مباشرة من السيرفر (streaming)
+  window.location.href = downloadUrl;
+
+  // محاكاة progress bar بصرية
+  label.textContent = t.downloading;
+  let p = 0;
+  const interval = setInterval(() => {
+    p = Math.min(p + Math.random() * 8, 90);
+    bar.style.width = p + '%';
+    pct.textContent = Math.round(p) + '%';
+  }, 400);
+
+  setTimeout(() => {
+    clearInterval(interval);
+    bar.style.width = '100%'; pct.textContent = '100%';
+    label.textContent = t.done;
+    actions.innerHTML = `
+      <button onclick="window.location.href='${downloadUrl}'" class="px-4 py-2 rounded-lg bg-primary text-sm font-bold">${t.redownload}</button>
+      <button onclick="shareVideo()" class="px-4 py-2 rounded-lg bg-white/10 text-sm font-bold">${t.share}</button>`;
+    HistoryManager.save({ title: currentVideo.title, thumbnail: currentVideo.thumbnail, url: currentVideo.sourceUrl, quality, date: new Date().toISOString() });
+  }, 4000);
+}
+function shareVideo() {
+  if (navigator.share) navigator.share({ title: currentVideo.title, url: currentVideo.sourceUrl });
+  else { navigator.clipboard.writeText(currentVideo.sourceUrl); showToast('ℹ️ ' + (currentLang==='ar'?'تم نسخ الرابط':'Link copied'), 'info'); }
+}
+
+/* ====================== TOASTS ====================== */
+function showToast(message, type = 'info') {
+  const wrap = document.getElementById('toastWrap');
+  const colors = {
+    success: 'bg-green-600',
+    error: 'bg-primary',
+    info: 'bg-white/10'
+  };
+  const toast = document.createElement('div');
+  toast.className = `toast-enter ${colors[type] || colors.info} text-white px-4 py-3 rounded-xl shadow-lg text-sm font-bold max-w-xs`;
+  toast.textContent = message;
+  wrap.appendChild(toast);
+  setTimeout(() => {
+    toast.style.transition = 'opacity .3s ease';
+    toast.style.opacity = '0';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+/* ====================== HISTORY MANAGER ====================== */
+const HistoryManager = {
+  KEY: 'vidssave_history',
+  getAll() {
+    try { return JSON.parse(localStorage.getItem(this.KEY)) || []; }
+    catch { return []; }
+  },
+  save(video) {
+    const list = this.getAll();
+    list.unshift({ id: Date.now().toString(), ...video });
+    localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 50)));
+    renderHistory();
+  },
+  remove(id) {
+    const list = this.getAll().filter(v => v.id !== id);
+    localStorage.setItem(this.KEY, JSON.stringify(list));
+    renderHistory();
+  },
+  clear() {
+    localStorage.removeItem(this.KEY);
+    renderHistory();
+  }
+};
+
+function updateBadge() {
+  const badge = document.getElementById('historyBadge');
+  const count = HistoryManager.getAll().length;
+  badge.textContent = count;
+  badge.classList.toggle('hidden', count === 0);
+}
+
+function renderHistory() {
+  const list = document.getElementById('historyList');
+  const items = HistoryManager.getAll();
+  const t = i18n[currentLang];
+  updateBadge();
+
+  if (!items.length) {
+    list.innerHTML = `<p class="text-txt2 text-sm text-center py-8">${t.history_empty}</p>`;
+    return;
+  }
+
+  list.innerHTML = '';
+  items.forEach(v => {
+    const date = new Date(v.date).toLocaleDateString(currentLang === 'ar' ? 'ar-EG' : 'en-US');
+    const el = document.createElement('div');
+    el.className = 'bg-white/5 rounded-xl p-2 flex gap-3 items-center';
+    el.innerHTML = `
+      <img src="${v.thumbnail}" class="w-16 h-12 object-cover rounded-lg flex-shrink-0" />
+      <div class="flex-1 min-w-0">
+        <p class="text-sm font-bold truncate">${v.title}</p>
+        <p class="text-txt2 text-xs">${v.quality} • ${date}</p>
+      </div>
+      <div class="flex flex-col gap-1">
+        <button title="${t.redownload}" class="text-txt2 hover:text-primary text-xs">↻</button>
+        <button title="✕" class="text-txt2 hover:text-primary text-xs">✕</button>
+      </div>`;
+    const [reBtn, rmBtn] = el.querySelectorAll('button');
+    reBtn.onclick = () => {
+      document.getElementById('urlInput').value = v.url;
+      onUrlInput();
+      closeHistory();
+      startFetch();
+    };
+    rmBtn.onclick = () => HistoryManager.remove(v.id);
+    list.appendChild(el);
+  });
+}
+
+function clearHistory() {
+  const t = i18n[currentLang];
+  if (confirm(t.confirm_clear)) {
+    HistoryManager.clear();
+    showToast('ℹ️ ' + (currentLang === 'ar' ? 'تم مسح السجل' : 'History cleared'), 'info');
+  }
+}
+
+/* ====================== HISTORY DRAWER ====================== */
+function openHistory() {
+  document.getElementById('historyOverlay').classList.remove('hidden');
+  document.getElementById('historyDrawer').classList.remove('translate-x-full');
+  renderHistory();
+}
+function closeHistory() {
+  document.getElementById('historyOverlay').classList.add('hidden');
+  document.getElementById('historyDrawer').classList.add('translate-x-full');
+}
+
+/* ====================== FAQ RENDER ====================== */
+function renderFAQ() {
+  const list = document.getElementById('faqList');
+  if (!list) return;
+  const faqs = i18n[currentLang].faq;
+  list.innerHTML = '';
+  faqs.forEach(([q, a]) => {
+    const item = document.createElement('div');
+    item.className = 'bg-card rounded-xl overflow-hidden';
+    item.innerHTML = `
+      <button class="w-full flex justify-between items-center p-4 text-right font-bold">
+        <span>${q}</span>
+        <span class="text-primary text-xl faq-icon">+</span>
+      </button>
+      <div class="accordion-body px-4">
+        <p class="text-txt2 text-sm pb-4">${a}</p>
+      </div>`;
+    const btn = item.querySelector('button');
+    const body = item.querySelector('.accordion-body');
+    const icon = item.querySelector('.faq-icon');
+    btn.onclick = () => {
+      const open = body.style.maxHeight && body.style.maxHeight !== '0px';
+      body.style.maxHeight = open ? '0px' : body.scrollHeight + 'px';
+      icon.textContent = open ? '+' : '−';
+    };
+    list.appendChild(item);
+  });
+}
+
+/* ====================== INIT ====================== */
+document.addEventListener('DOMContentLoaded', () => {
+  setLanguage(currentLang);
+  updateBadge();
+  setState('idle');
+});
+</script>
+</body>
+</html>
